@@ -1,0 +1,13 @@
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+*.swo
+node_modules/
+__pycache__/
+*.pyc
+# Never commit Android signing keys or private configs
+*.jks
+*.keystore
+keystore.properties
+google-services.json

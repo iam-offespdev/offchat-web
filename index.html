@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="green">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OffChat Web — Hybrid Offline Mesh, Hardware &amp; Net Messenger</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./src/styles.css" />
+</head>
+<body>
+  <div class="crt-ambient" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- SIDEBAR RAIL -->
+    <aside class="sidebar">
+      <div class="sb-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/>
+            <path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/>
+            <circle cx="12" cy="12" r="2"/>
+            <path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/>
+            <path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>
+          </svg>
+        </div>
+        <div>
+          <div class="sb-title">OffChat <span class="ver-pill mono">v1.5</span></div>
+          <div class="sb-sub mono">MESH &middot; NET &middot; E2EE</div>
+        </div>
+      </div>
+
+      <div class="sb-section-label mono">MODULES</div>
+      <nav class="tabs" role="tablist" aria-label="OffChat navigation">
+        <button class="tab active" data-tab="chat" data-title="Mesh &amp; Net Chat" data-desc="Broadcast &amp; X25519 E2EE direct messages over Net (Firebase), BLE NUS, USB &amp; Tab Mesh" role="tab">
+          <svg class="nav-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Chat</span>
+          <span class="nav-idx mono">01</span>
+        </button>
+
+        <button class="tab" data-tab="nodes" data-title="Nodes &amp; Radar Scope" data-desc="Live SDR-style peer radar, online directory, X25519 key check &amp; previously seen nodes" role="tab">
+          <svg class="nav-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+          <span>Nodes &amp; Radar</span>
+          <span class="nav-idx mono">02</span>
+        </button>
+
+        <button class="tab" data-tab="link" data-title="LINK_CTL &amp; Crypto" data-desc="Firebase Net mode, BLE NUS, USB Serial, offline queue, notifications &amp; packet inspector" role="tab">
+          <svg class="nav-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/></svg>
+          <span>LINK_CTL</span>
+          <span class="nav-idx mono">03</span>
+        </button>
+
+        <button class="tab" data-tab="sketches" data-title="ESP32 Firmware Sketches" data-desc="View, copy &amp; download all 5 Arduino .ino bridges + VSPI wiring guides" role="tab">
+          <svg class="nav-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>
+          <span>ESP32 Sketches</span>
+          <span class="nav-idx mono">04</span>
+        </button>
+
+        <button class="tab" data-tab="download" data-title="Android App &amp; Protocol" data-desc="Download signed OffChat v1.5 APK + E2E encryption &amp; wire protocol reference" role="tab">
+          <svg class="nav-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+          <span>Android APK</span>
+          <span class="nav-idx mono">05</span>
+        </button>
+
+        <button class="tab" data-tab="contact" data-title="About &amp; Contact" data-desc="Developer info, direct support links &amp; project credits &mdash; Created by Abhishek" role="tab">
+          <svg class="nav-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span>Contact</span>
+          <span class="nav-idx mono">06</span>
+        </button>
+      </nav>
+
+      <div class="sb-footer">
+        <a class="sb-apk-btn mono" href="./downloads/offchat-v1.5-release.apk" download="offchat-v1.5-release.apk">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+          <span>GET APK v1.5</span>
+          <span class="sb-apk-size">22 MB</span>
+        </a>
+
+        <div class="sb-theme-box">
+          <div class="sb-theme-label mono">DISPLAY PHOSPHOR <span id="themeSpec" class="spec-inline">P1 &middot; 1979</span></div>
+          <div class="theme-grid" role="group" aria-label="Phosphor themes">
+            <button class="th-btn active" data-theme-set="green" title="Green Phosphor (P1 · 1979)"><span class="sw sw-green"></span>GRN</button>
+            <button class="th-btn" data-theme-set="amber" title="Amber (P3 · 1982)"><span class="sw sw-amber"></span>AMB</button>
+            <button class="th-btn" data-theme-set="cyan" title="Cyan Phosphor (CGA · 1981)"><span class="sw sw-cyan"></span>CYN</button>
+            <button class="th-btn" data-theme-set="white" title="White Phosphor (P4 · 1975)"><span class="sw sw-white"></span>WHT</button>
+            <button class="th-btn" data-theme-set="blue" title="Blue Phosphor (PET · 1977)"><span class="sw sw-blue"></span>BLU</button>
+            <button class="th-btn" data-theme-set="red" title="Red Alert (WOPR · 1983)"><span class="sw sw-red"></span>RED</button>
+            <button class="th-btn th-ibm" data-theme-set="ibm" title="Classic IBM (5151 · 1981)"><span class="sw sw-ibm"></span>IBM 5151</button>
+          </div>
+        </div>
+
+        <div class="sb-credit mono">REV 1.5 :: BUILT_BY=<b>ABHISHEK</b></div>
+      </div>
+    </aside>
+
+    <!-- MAIN WORKSPACE -->
+    <div class="workspace">
+      <header class="ws-header">
+        <div class="ws-head-copy">
+          <h1 id="wsTitle">Mesh &amp; Net Chat</h1>
+          <p id="wsDesc" class="ws-desc">Broadcast &amp; X25519 E2EE direct messages over Net (Firebase), BLE NUS, USB &amp; Tab Mesh</p>
+        </div>
+        <div class="status-pills">
+          <span id="netPill" class="pill mono">NET: Off</span>
+          <span id="blePill" class="pill mono">BLE: Idle</span>
+          <span id="usbPill" class="pill mono">USB: Idle</span>
+          <span id="meshPill" class="pill ok mono">TAB MESH: LIVE</span>
+        </div>
+      </header>
+
+      <div class="ws-body">
+        <!-- TAB 1: CHAT & CONVERSATIONS -->
+        <main id="tab-chat" class="panel active">
+          <div class="chat-pro-layout">
+            <!-- Conversations List -->
+            <aside class="conv-pane surface-card">
+              <div class="conv-head">
+                <span class="card-label mono">THREADS</span>
+                <span id="peerCountBadge" class="badge-subtle mono">0 ONLINE</span>
+              </div>
+              <div id="convList" class="conv-list"></div>
+
+              <div class="conv-foot">
+                <button id="btnQuickNet" class="btn primary btn-sm full-w">Go Online (NET)</button>
+                <div class="mini-stats mono" style="margin-top:10px;margin-bottom:0">
+                  <div><span class="sk">TX</span><span id="statTx" class="sv accent-text">0</span></div>
+                  <div><span class="sk">RX</span><span id="statRx" class="sv accent-text">0</span></div>
+                  <div><span class="sk">QUEUE</span><span id="statQueue" class="sv">0</span></div>
+                </div>
+              </div>
+            </aside>
+
+            <!-- Active Chat Pane -->
+            <section class="chat-main surface-card">
+              <div class="chat-topbar">
+                <div class="chat-peer-head">
+                  <div class="prompt-line mono">
+                    <span class="accent-text">root@offchat:~#</span>
+                    <span id="activeThreadLabel">* Broadcast</span>
+                  </div>
+                  <span id="e2eeBadge" class="badge-subtle mono">PLAINTEXT</span>
+                </div>
+                <div class="inline-actions">
+                  <button id="btnVerifyKey" class="btn ghost btn-xs hidden">Verify Key</button>
+                  <button id="btnClearChat" class="btn ghost btn-xs">Clear</button>
+                </div>
+              </div>
+
+              <div id="chatMessages" class="chat-messages">
+                <div class="chat-empty mono">
+                  <p>No packets in this thread. Click <b>Go Online (NET)</b> to chat globally with OffChat Android phones, or open a <b>second tab</b> for instant local Mesh!</p>
+                </div>
+              </div>
+
+              <div id="pendingImgBar" class="pending-img hidden">
+                <img id="pendingImgPreview" alt="Selected preview" />
+                <div class="pending-meta mono">
+                  <span id="pendingImgInfo">Image ready</span>
+                  <button id="btnRemoveImg" class="btn danger btn-xs">Remove</button>
+                </div>
+              </div>
+
+              <form id="chatForm" class="chat-composer" autocomplete="off">
+                <button type="button" id="btnPickImg" class="btn ghost icon-btn" title="Attach image (auto-compressed &le;720px JPEG)">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+                </button>
+                <input id="imgFileInput" type="file" accept="image/*" hidden />
+                <input id="chatInput" placeholder="Message active thread..." maxlength="1024" />
+                <button type="submit" class="btn primary">
+                  <span>Send</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                </button>
+              </form>
+            </section>
+          </div>
+        </main>
+
+        <!-- TAB 2: NODES & RADAR SCOPE -->
+        <main id="tab-nodes" class="panel">
+          <div class="grid-2">
+            <div class="surface-card radar-card">
+              <div class="card-title-row">
+                <div>
+                  <span class="card-label mono">RF RADAR SCOPE</span>
+                  <div class="card-subtext">Active Net, BLE, USB &amp; Tab Mesh peers (click blip to chat)</div>
+                </div>
+                <span id="radarCount" class="badge-subtle mono">0 LOCKED</span>
+              </div>
+              <canvas id="radarCanvas" width="420" height="320" class="radar-canvas"></canvas>
+            </div>
+
+            <div class="surface-card">
+              <div class="card-title-row">
+                <span class="card-label mono">ONLINE NODES</span>
+                <button id="btnRadarSync" class="btn ghost btn-xs">Sync NET</button>
+              </div>
+              <div id="onlineNodesList" class="nodes-list">
+                <div class="chat-empty mono" style="padding:18px">No online peers yet. Enable <b>NET</b> mode in LINK_CTL or open another tab.</div>
+              </div>
+
+              <div class="card-title-row" style="margin-top:18px">
+                <span class="card-label mono">PREVIOUSLY SEEN</span>
+                <button id="btnClearSeen" class="btn ghost btn-xs">Clear</button>
+              </div>
+              <div id="seenNodesList" class="nodes-list">
+                <div class="tiny-note mono">Offline peers remembered locally will appear here.</div>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        <!-- TAB 3: LINK_CTL & CRYPTO -->
+        <main id="tab-link" class="panel">
+          <div class="grid-2">
+            <div class="surface-card">
+              <div class="card-title-row">
+                <span class="card-label mono">INTERNET &lt;NET&gt; MODE</span>
+                <span class="badge-subtle mono">FIREBASE</span>
+              </div>
+              <p class="card-subtext">Connect globally to OffChat Android users on <code>assistant-38217</code> (Anonymous Auth + Cloud Firestore, 20s heartbeat, 65s offline sweep).</p>
+              <div class="inline-actions" style="margin-top:12px">
+                <button id="btnNetConnect" class="btn primary btn-sm">Connect NET (Global)</button>
+                <button id="btnNetDisconnect" class="btn danger btn-sm hidden">Go Offline</button>
+              </div>
+              <div id="netStatusText" class="tiny-note mono">Status: Offline</div>
+            </div>
+
+            <div class="surface-card">
+              <div class="card-title-row">
+                <span class="card-label mono">IDENTITY &amp; X25519 E2EE</span>
+                <span id="cryptoStatusBadge" class="badge-subtle mono">CHECKING</span>
+              </div>
+              <div class="row-2" style="margin-bottom:10px">
+                <div>
+                  <label for="callsignInput">Callsign</label>
+                  <input id="callsignInput" maxlength="24" placeholder="WEB-NODE" />
+                </div>
+                <div>
+                  <label for="ttlSelect">Mesh TTL</label>
+                  <select id="ttlSelect">
+                    <option value="1">1 hop</option>
+                    <option value="3">3 hops</option>
+                    <option value="5" selected>5 hops</option>
+                    <option value="7">7 hops</option>
+                  </select>
+                </div>
+              </div>
+              <div class="uuid-box mono">
+                <div><span class="sk">NODE</span> <span id="nodeIdentity">--</span></div>
+                <div><span class="sk">FP  </span> <span id="localFingerprint">--</span></div>
+              </div>
+              <div class="inline-actions" style="margin-top:10px">
+                <label class="inline-check mono"><input type="checkbox" id="chkNotify" /> Desktop Notifications</label>
+                <span id="dedupBadge" class="badge-subtle mono">DEDUP: 0</span>
+                <button id="btnFlushQueue" class="btn ghost btn-xs">Flush Queue (<span id="queueCountInline">0</span>)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-top:16px">
+            <div class="surface-card">
+              <div class="card-title-row">
+                <span class="card-label mono">BLE NORDIC UART (NUS)</span>
+                <span class="badge-subtle mono">WEB BLUETOOTH</span>
+              </div>
+              <p class="card-subtext">Pair directly with ESP32 BLE bridges (<code>OffChat-ESP32-BLE</code>, <code>OffChat-ESP-NOW</code>, <code>OffChat-nRF24</code>, <code>OffChat-LoRa</code>).</p>
+              <div class="uuid-box mono">
+                <div><span class="sk">SVC</span> 6E400001-B5A3-F393-E0A9-E50E24DCCA9E</div>
+                <div><span class="sk">RX </span> 6E400002-B5A3-F393-E0A9-E50E24DCCA9E</div>
+                <div><span class="sk">TX </span> 6E400003-B5A3-F393-E0A9-E50E24DCCA9E</div>
+              </div>
+              <div class="inline-actions" style="margin-top:12px">
+                <button id="btnBleConnect" class="btn primary btn-sm">Pair BLE Device</button>
+                <button id="btnBleDisconnect" class="btn danger btn-sm hidden">Disconnect</button>
+              </div>
+              <div id="bleStatusText" class="tiny-note mono">Status: Not connected</div>
+            </div>
+
+            <div class="surface-card">
+              <div class="card-title-row">
+                <span class="card-label mono">USB SERIAL BRIDGE</span>
+                <span class="badge-subtle mono">WEB SERIAL</span>
+              </div>
+              <p class="card-subtext">Connect an ESP32 over USB at <b>115200 baud</b>. Supports <code>MeshPacket</code> JSON lines and plain-text lines (e.g. <code>TEMP=29C</code>). <i>(Note: browsers cannot open raw Wi-Fi TCP <code>192.168.4.1:8888</code>; use the Android app for Wi-Fi TCP &amp; Nearby P2P.)</i></p>
+              <div class="inline-actions" style="margin-top:12px">
+                <button id="btnUsbConnect" class="btn primary btn-sm">Connect USB (115200)</button>
+                <button id="btnUsbDisconnect" class="btn danger btn-sm hidden">Disconnect</button>
+              </div>
+              <div id="usbStatusText" class="tiny-note mono">Status: Not connected</div>
+            </div>
+          </div>
+
+          <div class="terminal-card" style="margin-top:16px">
+            <div class="terminal-bar">
+              <div class="term-left">
+                <span class="term-dot"></span>
+                <span class="term-title mono">LIVE MESHPACKET INSPECTOR</span>
+              </div>
+              <button id="btnClearLog" class="btn ghost btn-xs">Clear</button>
+            </div>
+            <pre id="packetLog" class="console console-sm">Listening for Net, BLE NUS, USB Serial &amp; Tab Mesh packets...</pre>
+          </div>
+        </main>
+
+        <!-- TAB 4: ESP32 SKETCHES -->
+        <main id="tab-sketches" class="panel">
+          <div class="sketch-picker" id="sketchTabs"></div>
+          <div class="terminal-card">
+            <div class="terminal-bar">
+              <div class="term-left">
+                <span class="term-dot"></span>
+                <span id="sketchTitle" class="term-title mono">offchat_esp32_wifi_tcp.ino</span>
+                <span id="sketchMeta" class="badge-subtle mono">SoftAP + TCP 8888</span>
+              </div>
+              <div class="inline-actions">
+                <button id="btnCopySketch" class="btn ghost btn-xs">Copy Code</button>
+                <a id="btnDownloadSketch" class="btn primary btn-xs" href="./sketches/offchat_esp32_wifi_tcp.ino" download>Download .ino</a>
+              </div>
+            </div>
+            <pre id="sketchCode" class="console console-code">Loading sketch...</pre>
+          </div>
+
+          <div class="grid-2" style="margin-top:16px">
+            <div class="surface-card table-card">
+              <div class="card-title-row table-pad">
+                <span class="card-label mono">nRF24L01+ / PA+LNA (VSPI)</span>
+                <span class="badge-subtle mono">CH 108 &middot; 250 kbps</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>nRF24 Pin</th><th>ESP32 Pin</th><th>Note</th></tr></thead>
+                  <tbody>
+                    <tr><td class="mono">VCC</td><td><span class="pin-chip pin-hi mono">3.3V</span></td><td>Add 10&ndash;100 &mu;F cap across VCC&ndash;GND</td></tr>
+                    <tr><td class="mono">GND</td><td><span class="pin-chip mono">GND</span></td><td>Common ground</td></tr>
+                    <tr><td class="mono">CE / CSN</td><td><span class="pin-chip mono">GPIO 4</span> <span class="pin-chip mono">GPIO 5</span></td><td>Chip enable / select</td></tr>
+                    <tr><td class="mono">SCK / MOSI / MISO</td><td><span class="pin-chip mono">18</span> <span class="pin-chip mono">23</span> <span class="pin-chip mono">19</span></td><td>Hardware VSPI</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="surface-card table-card">
+              <div class="card-title-row table-pad">
+                <span class="card-label mono">LoRa SX1278 / Ra-02 (VSPI)</span>
+                <span class="badge-subtle mono">433 MHz &middot; SF7</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>SX1278 Pin</th><th>ESP32 Pin</th><th>Note</th></tr></thead>
+                  <tbody>
+                    <tr><td class="mono">VCC / GND</td><td><span class="pin-chip pin-hi mono">3.3V</span> <span class="pin-chip mono">GND</span></td><td>3.3V only</td></tr>
+                    <tr><td class="mono">NSS / RST / DIO0</td><td><span class="pin-chip mono">5</span> <span class="pin-chip mono">14</span> <span class="pin-chip mono">2</span></td><td>Radio control</td></tr>
+                    <tr><td class="mono">SCK / MISO / MOSI</td><td><span class="pin-chip mono">18</span> <span class="pin-chip mono">19</span> <span class="pin-chip mono">23</span></td><td>Hardware VSPI</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="warn-banner">
+            <span class="tip-badge warn mono">RF SAFETY</span>
+            <span>Always attach a matched <b>433 MHz antenna</b> to the SX1278 before powering on or transmitting, and assign a unique <code>NODE_ID</code> / <code>DEVICE_NAME</code> to each board.</span>
+          </div>
+        </main>
+
+        <!-- TAB 5: ANDROID APK & SPECS -->
+        <main id="tab-download" class="panel">
+          <div class="surface-card apk-banner">
+            <div class="apk-info">
+              <span class="eyebrow mono">SIGNED RELEASE APK</span>
+              <h2>OffChat v1.5 for Android</h2>
+              <p class="card-subtext" style="margin-top:6px">Full hybrid offline mesh messenger with BLE GATT, Wi-Fi Nearby/LAN, ESP32 Wi-Fi TCP &amp; BLE NUS bridges, Firebase Internet chat, X25519 + AES-256-GCM E2EE, image sharing, and all 7 live CRT themes.</p>
+              <div class="apk-meta mono">
+                <span class="pin-chip pin-hi mono">v1.5 (code 6)</span>
+                <span class="pin-chip mono">22 MB</span>
+                <span class="pin-chip mono">Android 8.0+</span>
+                <span class="pin-chip mono">v2 / v3 Signed</span>
+              </div>
+            </div>
+            <a class="btn primary btn-lg" href="./downloads/offchat-v1.5-release.apk" download="offchat-v1.5-release.apk">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+              Download Release APK
+            </a>
+          </div>
+
+          <div class="grid-2" style="margin-top:16px">
+            <div class="surface-card">
+              <div class="card-title-row">
+                <span class="card-label mono">INSTALL STEPS</span>
+                <span class="badge-subtle mono">ANDROID</span>
+              </div>
+              <ol class="steps-list">
+                <li><span class="step-num mono">1</span><span>Download <code>offchat-v1.5-release.apk</code> on your phone.</span></li>
+                <li><span class="step-num mono">2</span><span>Uninstall any older debug/USB build once first.</span></li>
+                <li><span class="step-num mono">3</span><span>Allow <b>Install unknown apps</b> (tap <i>Install anyway</i> if Play Protect asks).</span></li>
+                <li><span class="step-num mono">4</span><span>Grant Bluetooth, Nearby Wi-Fi, Location &amp; Notifications, then connect.</span></li>
+              </ol>
+            </div>
+
+            <div class="surface-card">
+              <div class="card-title-row">
+                <span class="card-label mono">SECURITY &amp; SYNC</span>
+                <span class="badge-subtle mono">CORE</span>
+              </div>
+              <div class="contact-list">
+                <div class="contact-row"><span class="contact-k mono">CRYPTO</span><span class="contact-v mono">X25519 + HKDF-SHA256</span></div>
+                <div class="contact-row"><span class="contact-k mono">CIPHER</span><span class="contact-v mono">AES-256-GCM (12B IV)</span></div>
+                <div class="contact-row"><span class="contact-k mono">WEB &harr; APP</span><span class="contact-v accent-text">Compatible (Net + E2EE)</span></div>
+                <div class="contact-row"><span class="contact-k mono">ROUTING</span><span class="contact-v mono">Flood Mesh, TTL 1&ndash;7, 2K dedup</span></div>
+                <div class="contact-row"><span class="contact-k mono">OUTBOX</span><span class="contact-v mono">Room (App) / localStorage (Web)</span></div>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        <!-- TAB 6: CONTACT -->
+        <main id="tab-contact" class="panel">
+          <div class="contact-hero surface-card">
+            <div class="contact-avatar mono" aria-hidden="true">AB</div>
+            <div class="contact-identity">
+              <span class="eyebrow mono">DEVELOPER &amp; CREATOR</span>
+              <h2 class="contact-name">Abhishek</h2>
+              <p class="contact-bio">Creator of <b>OffChat</b> &mdash; hybrid offline mesh messenger, ESP32 hardware bridges (Wi-Fi TCP, BLE NUS, ESP-NOW, nRF24L01+, LoRa SX1278), and online Firebase chat.</p>
+              <div class="contact-badges">
+                <span class="pin-chip pin-hi mono">BUILT_BY=ABHISHEK</span>
+                <span class="pin-chip mono">OFFLINE MESH</span>
+                <span class="pin-chip mono">ESP32</span>
+                <span class="pin-chip mono">ANDROID</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-top:16px">
+            <div class="surface-card">
+              <div class="card-title-row">
+                <span class="card-label mono">HELP &amp; FEEDBACK</span>
+                <span class="badge-subtle mono">DIRECT</span>
+              </div>
+              <div class="contact-list">
+                <div class="contact-row"><span class="contact-k mono">NAME</span><span class="contact-v">Abhishek</span></div>
+                <div class="contact-row"><span class="contact-k mono">GMAIL</span><span class="contact-v"><a href="mailto:iam.abhishekkumar.dev@gmail.com">iam.abhishekkumar.dev@gmail.com</a></span></div>
+                <div class="contact-row"><span class="contact-k mono">WHATSAPP</span><span class="contact-v mono"><a href="https://wa.me/916205279858" target="_blank" rel="noreferrer">+91 6205279858</a></span></div>
+                <div class="contact-row"><span class="contact-k mono">INSTAGRAM</span><span class="contact-v mono"><a href="https://instagram.com/anand.anku" target="_blank" rel="noreferrer">@anand.anku</a></span></div>
+              </div>
+              <div class="inline-actions" style="margin-top:14px">
+                <a class="btn primary btn-sm" href="mailto:iam.abhishekkumar.dev@gmail.com">Send Email</a>
+                <a class="btn ghost btn-sm" href="https://wa.me/916205279858" target="_blank" rel="noreferrer">WhatsApp</a>
+                <a class="btn ghost btn-sm" href="https://instagram.com/anand.anku" target="_blank" rel="noreferrer">Instagram</a>
+              </div>
+            </div>
+
+            <div class="surface-card">
+              <div class="card-title-row">
+                <span class="card-label mono">BUILD INFO</span>
+                <span class="badge-subtle mono">v1.5</span>
+              </div>
+              <div class="contact-list">
+                <div class="contact-row"><span class="contact-k mono">PROJECT</span><span class="contact-v">OffChat</span></div>
+                <div class="contact-row"><span class="contact-k mono">VERSION</span><span class="contact-v mono">1.5 (code 6)</span></div>
+                <div class="contact-row"><span class="contact-k mono">PACKAGE</span><span class="contact-v mono">com.aistudio.offchat.krmvxq</span></div>
+                <div class="contact-row"><span class="contact-k mono">THEMES</span><span class="contact-v">7 Live CRT Phosphor Themes</span></div>
+                <div class="contact-row"><span class="contact-k mono">AUTHOR</span><span class="contact-v accent-text">Created by Abhishek</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="contact-footer mono">
+            <span>OffChat v1.5</span>
+            <span>&middot;</span>
+            <span>Created by <b>Abhishek</b></span>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <!-- VERIFY SAFETY NUMBER MODAL -->
+  <div id="verifyModal" class="lightbox hidden" role="dialog" aria-modal="true">
+    <div class="surface-card verify-card">
+      <div class="card-title-row">
+        <span class="card-label mono">E2EE SAFETY NUMBER</span>
+        <button id="btnCloseVerify" class="btn ghost btn-xs">Close</button>
+      </div>
+      <p id="verifyPeerName" class="card-subtext" style="margin-bottom:10px"></p>
+      <div id="verifySafetyBox" class="safety-box mono">--</div>
+      <div class="uuid-box mono" style="margin-top:10px">
+        <div><span class="sk">YOU </span> <span id="verifyLocalFp">--</span></div>
+        <div><span class="sk">PEER</span> <span id="verifyPeerFp">--</span></div>
+      </div>
+      <p class="tiny-note">Compare this 24-hex safety number with the Android OffChat app (<b>Direct Chat &rarr; Verify Key</b>). Matching numbers confirm end-to-end encryption.</p>
+    </div>
+  </div>
+
+  <!-- IMAGE LIGHTBOX -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+    <img id="lightboxImg" alt="Full size view" />
+    <button id="lightboxClose" class="btn ghost btn-sm">Close</button>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
