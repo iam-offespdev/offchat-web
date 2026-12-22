@@ -67,5 +67,5 @@ offchat-web/
 **Created by Abhishek**
 
 - **Gmail:** [iam.abhishekkumar.dev@gmail.com](mailto:iam.abhishekkumar.dev@gmail.com)
-- **WhatsApp:** [+91 6205279858](https://wa.me/916205279858)
+
 - **Instagram:** [@anand.anku](https://instagram.com/anand.anku)
