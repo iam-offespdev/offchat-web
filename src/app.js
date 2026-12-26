@@ -1,5 +1,6 @@
 import { OffChatCrypto } from "./crypto.js";
 import { OffChatNetTransport } from "./net.js";
+import { flashCustomBin } from "./flasher.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -9,7 +10,8 @@ const NUS_TX_CHAR = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 
 const THEME_SPECS = {
   green: "P1 · 1979", amber: "P3 · 1982", cyan: "CGA · 1981",
-  white: "P4 · 1975", blue: "PET · 1977", red: "WOPR · 1983", ibm: "5151 · 1981",
+  white: "P4 · 1975", blue: "PET · 1977", red: "WOPR · 1983",
+  ibm: "5151 · 1981", light: "PAPER LIGHT",
 };
 
 const SKETCHES = [
@@ -20,10 +22,14 @@ const SKETCHES = [
   { file: "offchat_esp32_lora_sx1278.ino", label: "LoRa SX1278", meta: "433 MHz · SF7 · BW 125 kHz" },
 ];
 
+const THREADS_KEY = "offchat_threads_v1";
+const MAX_MSGS_PER_THREAD = 100;
+const OCENC_PREFIX = "OCENC1:";
+
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const uid = () => crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const loadJson = (k, fallback) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? fallback; } catch (_) { return fallback; } };
-const saveJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
+const saveJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } };
 
 function toast(msg, isErr = false) {
   const t = $("toast");
@@ -54,15 +60,20 @@ $("nodeIdentity").textContent = `${callsign} (${NODE_ID})`;
 // State
 const cryptoEngine = new OffChatCrypto();
 const seenIds = new Set();
-const onlinePeers = new Map(); // id -> { id, name, via, publicKey, lastSeen }
-const rememberedPeers = loadJson("offchat_seen_peers_v1", {}); // id -> { id, name, via, publicKey, lastSeen }
-const threads = new Map(); // threadId ('*' or peerId) -> Message[]
+const onlinePeers = new Map();
+const rememberedPeers = loadJson("offchat_seen_peers_v1", {});
+const threads = new Map();
 const unreadCounts = new Map();
+const packetEntries = [];
 let outbox = loadJson("offchat_outbox_v1", []);
 let activeThread = "*";
+let activeTab = "chat";
+let searchQuery = "";
+let activeLogFilter = "ALL";
 let txCount = 0;
 let rxCount = 0;
 let dedupCount = 0;
+let relayCount = 0;
 let pendingImgBase64 = null;
 let bleRxChar = null;
 let bleDevice = null;
@@ -71,7 +82,75 @@ let usbReader = null;
 let usbWriter = null;
 let usbRunning = false;
 let notifyEnabled = false;
+let soundEnabled = loadJson("offchat_sound", false);
+let bridgeEnabled = loadJson("offchat_bridge_mode", false);
+let encryptImages = loadJson("offchat_enc_img", false);
 let radarBlips = [];
+let radarColors = { acc: "#33ff66", text: "#ebfff0" };
+let audioCtx = null;
+
+// Restore persisted thread history
+function loadThreads() {
+  const saved = loadJson(THREADS_KEY, {});
+  Object.entries(saved).forEach(([tid, list]) => {
+    if (Array.isArray(list)) threads.set(tid, list.slice(-MAX_MSGS_PER_THREAD));
+  });
+}
+
+function saveThreads() {
+  const obj = {};
+  threads.forEach((list, tid) => {
+    obj[tid] = list.slice(-MAX_MSGS_PER_THREAD);
+  });
+  if (saveJson(THREADS_KEY, obj)) return;
+  // Quota fallback: strip base64 images so text chat history always persists
+  const compact = {};
+  threads.forEach((list, tid) => {
+    compact[tid] = list.slice(-MAX_MSGS_PER_THREAD).map((m) => (
+      m.imageBase64 ? { ...m, imageBase64: null, text: m.text || "[Photo]" } : m
+    ));
+  });
+  saveJson(THREADS_KEY, compact);
+}
+loadThreads();
+
+// Sync toggle checkboxes
+$("chkSound").checked = Boolean(soundEnabled);
+$("chkBridge").checked = Boolean(bridgeEnabled);
+$("chkEncImg").checked = Boolean(encryptImages);
+$("chkSound").addEventListener("change", (e) => {
+  soundEnabled = e.target.checked;
+  saveJson("offchat_sound", soundEnabled);
+  if (soundEnabled) playChirp();
+});
+$("chkBridge").addEventListener("change", (e) => {
+  bridgeEnabled = e.target.checked;
+  saveJson("offchat_bridge_mode", bridgeEnabled);
+  toast(bridgeEnabled ? "Bridge Mode ON (NET ↔ BLE ↔ USB)" : "Bridge Mode OFF");
+});
+$("chkEncImg").addEventListener("change", (e) => {
+  encryptImages = e.target.checked;
+  saveJson("offchat_enc_img", encryptImages);
+  toast(encryptImages ? "E2EE Images ON (Web↔Web OCENC1)" : "Standard JPEG Images (Android compatible)");
+});
+
+function playChirp() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1320, audioCtx.currentTime + 0.08);
+    gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.14);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.15);
+  } catch (_) {}
+}
 
 // Init X25519 E2EE
 cryptoEngine.init().then((ok) => {
@@ -81,20 +160,31 @@ cryptoEngine.init().then((ok) => {
   updateActiveThreadHeader();
 });
 
-// Themes
+// Themes (8 themes including High-Contrast Light)
+function refreshRadarColors() {
+  const cs = getComputedStyle(document.documentElement);
+  radarColors = {
+    acc: cs.getPropertyValue("--accent").trim() || "#33ff66",
+    text: cs.getPropertyValue("--text").trim() || "#ebfff0",
+  };
+  const bg = cs.getPropertyValue("--bg").trim() || "#050806";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg);
+}
+
 function applyTheme(t) {
-  const name = THEME_SPECS[t] ? t : "green";
+  const name = THEME_SPECS[t] ? t : "light";
   document.documentElement.setAttribute("data-theme", name);
   $("themeSpec").textContent = THEME_SPECS[name];
   document.querySelectorAll("[data-theme-set]").forEach((b) =>
     b.classList.toggle("active", b.dataset.themeSet === name)
   );
-  try { localStorage.setItem("offchat_theme", name); } catch (_) {}
+  try { localStorage.setItem("offchat_theme_v2", name); } catch (_) {}
+  refreshRadarColors();
 }
 document.querySelectorAll("[data-theme-set]").forEach((b) =>
   b.addEventListener("click", () => applyTheme(b.dataset.themeSet))
 );
-try { applyTheme(localStorage.getItem("offchat_theme") || "green"); } catch (_) { applyTheme("green"); }
+try { applyTheme(localStorage.getItem("offchat_theme_v2") || "light"); } catch (_) { applyTheme("light"); }
 
 // Navigation
 document.querySelectorAll(".tab").forEach((btn) => {
@@ -102,9 +192,11 @@ document.querySelectorAll(".tab").forEach((btn) => {
     document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
     document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
-    $("tab-" + btn.dataset.tab).classList.add("active");
+    activeTab = btn.dataset.tab;
+    $("tab-" + activeTab).classList.add("active");
     if (btn.dataset.title) $("wsTitle").textContent = btn.dataset.title;
     if (btn.dataset.desc) $("wsDesc").textContent = btn.dataset.desc;
+    if (activeTab === "nodes") drawRadarOnce();
   });
 });
 
@@ -121,6 +213,7 @@ $("chkNotify").addEventListener("change", async (e) => {
 });
 
 function maybeNotify(title, body) {
+  if (soundEnabled) playChirp();
   if (!notifyEnabled || !document.hidden || !("Notification" in window)) return;
   try { new Notification(title, { body }); } catch (_) {}
 }
@@ -137,15 +230,44 @@ function rememberId(id) {
   return true;
 }
 
-function logPacket(dir, via, text) {
+// Packet Inspector with Filter Chips
+function renderPacketLog() {
   const el = $("packetLog");
-  const stamp = new Date().toLocaleTimeString();
-  const line = `[${stamp}] ${dir} <${via}> ${text}`;
-  el.textContent = (el.textContent.startsWith("Listening") ? "" : el.textContent + "\n") + line;
-  if (el.textContent.length > 18000) el.textContent = el.textContent.slice(-14000);
+  const filtered = packetEntries.filter((e) => {
+    if (activeLogFilter === "ALL") return true;
+    return e.dir === activeLogFilter || e.via.includes(activeLogFilter) || e.kind === activeLogFilter;
+  });
+  if (!filtered.length) {
+    el.textContent = packetEntries.length
+      ? `No packets match filter "${activeLogFilter}".`
+      : "Listening for Net, BLE NUS, USB Serial & Tab Mesh packets...";
+    return;
+  }
+  el.textContent = filtered.map((e) => e.line).join("\n");
   el.scrollTop = el.scrollHeight;
 }
-$("btnClearLog").addEventListener("click", () => ($("packetLog").textContent = ""));
+
+function logPacket(dir, via, text, kind = "DATA") {
+  const stamp = new Date().toLocaleTimeString();
+  const line = `[${stamp}] ${dir} <${via}> ${text}`;
+  packetEntries.push({ dir, via, kind, line });
+  if (packetEntries.length > 400) packetEntries.splice(0, packetEntries.length - 400);
+  renderPacketLog();
+}
+
+$("btnClearLog").addEventListener("click", () => {
+  packetEntries.length = 0;
+  renderPacketLog();
+});
+
+document.querySelectorAll("#packetFilters .filter-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    document.querySelectorAll("#packetFilters .filter-chip").forEach((c) => c.classList.remove("active"));
+    chip.classList.add("active");
+    activeLogFilter = chip.dataset.filter || "ALL";
+    renderPacketLog();
+  });
+});
 
 function updateQueueCounters() {
   $("statQueue").textContent = outbox.length;
@@ -246,29 +368,49 @@ function updateActiveThreadHeader() {
   $("btnVerifyKey").classList.toggle("hidden", !hasKey);
 }
 
+function tickHtml(m) {
+  if (!m.isSelf) return "";
+  if (m.queued) return ` · <span class="msg-tick" title="Queued in outbox">◷</span>`;
+  if (m.delivery === "delivered") return ` · <span class="msg-tick delivered" title="Delivered (ACK)">✓✓</span>`;
+  return ` · <span class="msg-tick" title="Sent">✓</span>`;
+}
+
 function renderActiveMessages() {
   const box = $("chatMessages");
-  const msgs = threads.get(activeThread) || [];
+  const allMsgs = threads.get(activeThread) || [];
+  const q = searchQuery.trim().toLowerCase();
+  const msgs = q
+    ? allMsgs.filter((m) => (m.text || "").toLowerCase().includes(q) || (m.senderName || "").toLowerCase().includes(q))
+    : allMsgs;
+
+  if (q) $("chatSearchMeta").textContent = `${msgs.length}/${allMsgs.length}`;
   if (!msgs.length) {
-    box.innerHTML = `<div class="chat-empty mono"><p>No packets in this thread. Click <b>Go Online (NET)</b> to chat with Android OffChat phones, or open a <b>second tab</b> for local Mesh!</p></div>`;
+    box.innerHTML = q
+      ? `<div class="chat-empty mono"><p>No messages match "<b>${esc(searchQuery)}</b>".</p></div>`
+      : `<div class="chat-empty mono"><p>No packets in this thread. Click <b>Go Online (NET)</b> to chat with Android OffChat phones, or open a <b>second tab</b> for local Mesh!</p></div>`;
     return;
   }
   box.innerHTML = "";
   msgs.forEach((m) => {
     const div = document.createElement("div");
-    div.className = "msg " + (m.isSelf ? "self" : "peer") + (m.queued ? " msg-queued" : "");
+    div.className = "msg " + (m.isSelf ? "self" : "peer") + (m.queued ? " msg-queued" : "") + (q ? " msg-match" : "");
     const time = new Date(m.timestamp || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const lock = m.isEncrypted ? " · 🔒" : "";
     const status = m.queued ? " · [QUEUED]" : "";
-    const imgHtml = m.imageBase64 ? `<img class="msg-img" src="data:image/jpeg;base64,${m.imageBase64}" alt="Photo" />` : "";
+    const imgHtml = m.imageBase64 && !m.imageBase64.startsWith(OCENC_PREFIX)
+      ? `<img class="msg-img" src="data:image/jpeg;base64,${m.imageBase64}" alt="Photo" />`
+      : "";
+    const imgNote = m.imageBase64?.startsWith(OCENC_PREFIX)
+      ? `<div class="tiny-note mono">[Encrypted image — key missing]</div>`
+      : "";
     const txtHtml = m.text ? `<div class="msg-text">${esc(m.text)}</div>` : "";
     div.innerHTML = `
       <div class="msg-meta mono">
         <span class="msg-sender">${esc(m.senderName || m.senderId)}</span>
         <span>&lt;${esc(m.via || "LOCAL")}&gt;</span>
-        <span>${time}${lock}${status}</span>
+        <span>${time}${lock}${status}${tickHtml(m)}</span>
       </div>
-      ${imgHtml}${txtHtml}
+      ${imgHtml}${imgNote}${txtHtml}
     `;
     const img = div.querySelector(".msg-img");
     if (img) img.addEventListener("click", () => { $("lightboxImg").src = img.src; $("lightbox").classList.remove("hidden"); });
@@ -279,16 +421,79 @@ function renderActiveMessages() {
 
 function pushMessage(threadId, msg) {
   if (!threads.has(threadId)) threads.set(threadId, []);
-  threads.get(threadId).push(msg);
+  const arr = threads.get(threadId);
+  arr.push(msg);
+  if (arr.length > MAX_MSGS_PER_THREAD) arr.splice(0, arr.length - MAX_MSGS_PER_THREAD);
+  saveThreads();
   if (threadId === activeThread) renderActiveMessages();
   else if (!msg.isSelf) unreadCounts.set(threadId, (unreadCounts.get(threadId) || 0) + 1);
   renderConversations();
 }
 
+function markMessageDelivered(ackTargetId) {
+  let updated = false;
+  threads.forEach((list) => {
+    list.forEach((m) => {
+      if (m.id === ackTargetId && m.isSelf && m.delivery !== "delivered") {
+        m.delivery = "delivered";
+        m.queued = false;
+        updated = true;
+      }
+    });
+  });
+  if (updated) {
+    saveThreads();
+    renderActiveMessages();
+  }
+}
+
 $("btnClearChat").addEventListener("click", () => {
   threads.set(activeThread, []);
+  saveThreads();
   renderActiveMessages();
   renderConversations();
+});
+
+// Search & Export active thread
+$("btnToggleSearch").addEventListener("click", () => {
+  const bar = $("chatSearchBar");
+  const show = bar.classList.toggle("hidden");
+  if (!show) {
+    $("chatSearchInput").focus();
+  } else {
+    searchQuery = "";
+    $("chatSearchInput").value = "";
+    renderActiveMessages();
+  }
+});
+$("btnCloseSearch").addEventListener("click", () => {
+  $("chatSearchBar").classList.add("hidden");
+  searchQuery = "";
+  $("chatSearchInput").value = "";
+  renderActiveMessages();
+});
+$("chatSearchInput").addEventListener("input", (e) => {
+  searchQuery = e.target.value;
+  renderActiveMessages();
+});
+
+$("btnExportChat").addEventListener("click", () => {
+  const msgs = threads.get(activeThread) || [];
+  if (!msgs.length) return toast("Nothing to export in this thread.", true);
+  const label = activeThread === "*" ? "broadcast" : activeThread;
+  const lines = msgs.map((m) => {
+    const ts = new Date(m.timestamp || Date.now()).toISOString();
+    const img = m.imageBase64 ? " [image]" : "";
+    const lock = m.isEncrypted ? " [E2EE]" : "";
+    return `[${ts}] ${m.senderName || m.senderId} <${m.via || "LOCAL"}>${lock}: ${m.text || ""}${img}`;
+  });
+  const blob = new Blob([lines.join("\n") + "\n"], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `offchat-${label}-${Date.now()}.txt`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  toast("Thread exported!");
 });
 
 // Verify Safety Number Modal
@@ -367,20 +572,18 @@ $("btnClearSeen").addEventListener("click", () => {
   renderConversations();
 });
 
-// Live SDR-style Radar Canvas (NO scanlines)
-function drawRadar() {
+// Live SDR-style Radar Canvas (NO scanlines, paused when hidden)
+function drawRadarOnce() {
   const c = $("radarCanvas");
-  if (!c) return requestAnimationFrame(drawRadar);
+  if (!c) return;
   const ctx = c.getContext("2d");
   const w = c.width, h = c.height;
   const cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.42;
-  const cs = getComputedStyle(document.documentElement);
-  const acc = cs.getPropertyValue("--accent").trim() || "#33ff66";
+  const { acc, text } = radarColors;
   const t = performance.now() / 1000;
 
   ctx.clearRect(0, 0, w, h);
 
-  // Subtle concentric range rings
   ctx.strokeStyle = acc;
   ctx.lineWidth = 1;
   [0.33, 0.66, 1].forEach((frac) => {
@@ -388,7 +591,6 @@ function drawRadar() {
     ctx.beginPath(); ctx.arc(cx, cy, R * frac, 0, Math.PI * 2); ctx.stroke();
   });
 
-  // Rotating phosphor sweep wedge
   const angle = (t * 1.1) % (Math.PI * 2);
   ctx.globalAlpha = 0.18;
   ctx.fillStyle = acc;
@@ -398,14 +600,12 @@ function drawRadar() {
   ctx.closePath();
   ctx.fill();
 
-  // Center self node
   ctx.globalAlpha = 1;
   ctx.fillStyle = acc;
   ctx.shadowColor = acc; ctx.shadowBlur = 10;
   ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, Math.PI * 2); ctx.fill();
   ctx.shadowBlur = 0;
 
-  // Peer blips
   radarBlips = [];
   const arr = [...onlinePeers.values()];
   ctx.font = "600 11px 'JetBrains Mono', monospace";
@@ -419,13 +619,16 @@ function drawRadar() {
     ctx.shadowColor = acc; ctx.shadowBlur = 9;
     ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
     ctx.shadowBlur = 0;
-    ctx.fillStyle = cs.getPropertyValue("--text").trim() || "#fff";
+    ctx.fillStyle = text;
     ctx.fillText(p.name.slice(0, 12), x + 9, y + 4);
   });
-
-  requestAnimationFrame(drawRadar);
 }
-requestAnimationFrame(drawRadar);
+
+function drawRadarLoop() {
+  if (activeTab === "nodes" && !document.hidden) drawRadarOnce();
+  requestAnimationFrame(drawRadarLoop);
+}
+requestAnimationFrame(drawRadarLoop);
 
 $("radarCanvas").addEventListener("click", (e) => {
   const rect = $("radarCanvas").getBoundingClientRect();
@@ -440,7 +643,66 @@ $("radarCanvas").addEventListener("click", (e) => {
   }
 });
 
-// Handle Incoming Packets (with X25519 decryption!)
+// Send ACK for received direct message
+async function sendAck(pkt, via) {
+  const ackPkt = {
+    id: uid(),
+    senderId: NODE_ID,
+    senderName: callsign,
+    receiverId: pkt.senderId,
+    text: `ACK:${pkt.id}`,
+    timestamp: Date.now(),
+    ttl: 3,
+    hopCount: 0,
+    type: "ACK",
+    isEncrypted: false,
+    senderPublicKey: cryptoEngine.publicKeyB64 || null,
+  };
+  rememberId(ackPkt.id);
+  const sentVia = [];
+  if (via === "MESH" && meshChannel) { meshChannel.postMessage(ackPkt); sentVia.push("MESH"); }
+  if (via === "NET" && netTransport.connected) {
+    try { await netTransport.sendPacket(ackPkt); sentVia.push("NET"); } catch (_) {}
+  }
+  if (via === "BLE" && bleRxChar) {
+    try { await sendBleLine(JSON.stringify(ackPkt)); sentVia.push("BLE"); } catch (_) {}
+  }
+  if (via === "USB" && usbWriter) {
+    try { await usbWriter.write(new TextEncoder().encode(JSON.stringify(ackPkt) + "\n")); sentVia.push("USB"); } catch (_) {}
+  }
+  if (sentVia.length) logPacket("TX", sentVia.join("+"), `ACK -> ${pkt.id.slice(0, 8)}`, "ACK");
+}
+
+// Bridge Mode Relay (NET ↔ BLE ↔ USB, excludes origin & respects TTL)
+async function maybeRelayPacket(pkt, originVia) {
+  if (!bridgeEnabled || pkt.type === "HELLO" || pkt.type === "ACK") return;
+  const ttl = Number(pkt.ttl ?? 0);
+  if (ttl <= 1) return;
+
+  const fwd = {
+    ...pkt,
+    ttl: ttl - 1,
+    hopCount: Number(pkt.hopCount ?? 0) + 1,
+  };
+  const relayedTo = [];
+  if (originVia !== "NET" && netTransport.connected) {
+    try { await netTransport.sendPacket(fwd); relayedTo.push("NET"); } catch (_) {}
+  }
+  const hwLine = JSON.stringify({ ...fwd, imageBase64: undefined });
+  if (originVia !== "BLE" && bleRxChar) {
+    try { await sendBleLine(hwLine); relayedTo.push("BLE"); } catch (_) {}
+  }
+  if (originVia !== "USB" && usbWriter) {
+    try { await usbWriter.write(new TextEncoder().encode(hwLine + "\n")); relayedTo.push("USB"); } catch (_) {}
+  }
+  if (relayedTo.length) {
+    relayCount++;
+    $("bridgeStatusBadge").textContent = `RELAY: ${relayCount}`;
+    logPacket("RELAY", `${originVia}->${relayedTo.join("+")}`, `${pkt.id.slice(0, 8)} ttl=${fwd.ttl}`, "RELAY");
+  }
+}
+
+// Handle Incoming Packets (with X25519 text & OCENC1 image decryption + ACK + Bridge)
 async function handleIncomingPacket(pkt, via) {
   if (!pkt || typeof pkt !== "object") return;
   if (!pkt.id) pkt.id = uid();
@@ -451,28 +713,66 @@ async function handleIncomingPacket(pkt, via) {
     upsertPeer({ id: pkt.senderId, name: pkt.senderName || pkt.senderId, via, publicKey: pkt.senderPublicKey || "" });
   }
 
+  // Two-way Tab Mesh discovery: reply once to incoming non-reply HELLO
+  if (pkt.type === "HELLO") {
+    if (via === "MESH" && meshChannel && !pkt._reply) {
+      meshChannel.postMessage({
+        id: uid(), senderId: NODE_ID, senderName: callsign, receiverId: "*", type: "HELLO",
+        _reply: true, timestamp: Date.now(), ttl: 1, hopCount: 0, text: "",
+        senderPublicKey: cryptoEngine.publicKeyB64 || null,
+      });
+    }
+    return;
+  }
+
+  // Delivery confirmation ACK
+  if (pkt.type === "ACK") {
+    const targetMsgId = String(pkt.text || "").replace(/^ACK:/, "");
+    if (targetMsgId) markMessageDelivered(targetMsgId);
+    logPacket("RX", via, `ACK <- ${targetMsgId.slice(0, 8)}`, "ACK");
+    return;
+  }
+
+  const senderPub = pkt.senderPublicKey || onlinePeers.get(pkt.senderId)?.publicKey || rememberedPeers[pkt.senderId]?.publicKey;
   let displayText = pkt.text || "";
   if (pkt.isEncrypted && pkt.ciphertext && pkt.iv) {
-    const senderPub = pkt.senderPublicKey || onlinePeers.get(pkt.senderId)?.publicKey || rememberedPeers[pkt.senderId]?.publicKey;
     try {
       const dec = await cryptoEngine.decrypt(pkt.ciphertext, pkt.iv, senderPub);
-      if (dec !== null) displayText = dec;
-      else displayText = "[Encrypted — sender public key missing]";
+      displayText = dec !== null ? dec : "[Encrypted — sender public key missing]";
     } catch (_) {
       displayText = "[Encrypted — could not decrypt]";
     }
   }
 
-  logPacket("RX", via, JSON.stringify({ ...pkt, text: displayText.slice(0, 80), imageBase64: pkt.imageBase64 ? `<${pkt.imageBase64.length}b>` : undefined }));
+  let displayImg = pkt.imageBase64 || null;
+  if (displayImg && displayImg.startsWith(OCENC_PREFIX) && senderPub && cryptoEngine.supported) {
+    const parts = displayImg.slice(OCENC_PREFIX.length).split(":");
+    if (parts.length === 2) {
+      try {
+        const decImg = await cryptoEngine.decrypt(parts[1], parts[0], senderPub);
+        if (decImg) displayImg = decImg;
+      } catch (_) {}
+    }
+  }
 
-  if (pkt.type === "HELLO") return;
+  logPacket(
+    "RX",
+    via,
+    JSON.stringify({ ...pkt, text: displayText.slice(0, 80), imageBase64: displayImg ? `<${displayImg.length}b>` : undefined }),
+    pkt.type || "DATA"
+  );
+
+  await maybeRelayPacket(pkt, via);
+
   if (pkt.receiverId && pkt.receiverId !== "*" && pkt.receiverId !== NODE_ID) return;
 
   rxCount++;
   $("statRx").textContent = rxCount;
   const threadId = pkt.receiverId === "*" ? "*" : pkt.senderId;
-  pushMessage(threadId, { ...pkt, text: displayText, via, isSelf: false });
-  maybeNotify(`OffChat · ${pkt.senderName || pkt.senderId}`, pkt.imageBase64 ? "📷 Photo" : displayText);
+  pushMessage(threadId, { ...pkt, text: displayText, imageBase64: displayImg, via, isSelf: false });
+  maybeNotify(`OffChat · ${pkt.senderName || pkt.senderId}`, displayImg ? "📷 Photo" : displayText);
+
+  if (pkt.receiverId === NODE_ID) sendAck(pkt, via);
 }
 
 function handleIncomingRawLine(line, via) {
@@ -524,7 +824,16 @@ const netTransport = new OffChatNetTransport({
     renderNodesLists();
   },
   onPacket: (pkt) => handleIncomingPacket(pkt, "NET"),
-  onLog: (dir, via, text) => logPacket(dir, via, text),
+  onLog: (dir, via, text) => logPacket(dir, via, text, dir),
+});
+
+let netRoom = (() => {
+  try { return localStorage.getItem("offchat_net_room") || "public"; } catch (_) { return "public"; }
+})();
+$("netRoomInput").value = netRoom;
+$("netRoomInput").addEventListener("input", (e) => {
+  netRoom = e.target.value.trim() || "public";
+  try { localStorage.setItem("offchat_net_room", netRoom); } catch (_) {}
 });
 
 async function connectNet() {
@@ -532,6 +841,7 @@ async function connectNet() {
     localId: NODE_ID,
     localName: callsign,
     publicKey: cryptoEngine.publicKeyB64,
+    room: netRoom,
   });
 }
 $("btnNetConnect").addEventListener("click", connectNet);
@@ -670,7 +980,8 @@ $("imgFileInput").addEventListener("change", async (e) => {
     while (dataUrl.length > 340000 && q > 0.3) { q -= 0.1; dataUrl = canvas.toDataURL("image/jpeg", q); }
     pendingImgBase64 = dataUrl.split(",")[1];
     $("pendingImgPreview").src = dataUrl;
-    $("pendingImgInfo").textContent = `${width}×${height} JPEG · ${Math.round((pendingImgBase64.length * 0.75) / 1024)} KB`;
+    const encNote = activeThread !== "*" && encryptImages ? " · E2EE (Web)" : (activeThread !== "*" ? " · plain JPEG" : "");
+    $("pendingImgInfo").textContent = `${width}×${height} JPEG · ${Math.round((pendingImgBase64.length * 0.75) / 1024)} KB${encNote}`;
     $("pendingImgBar").classList.remove("hidden");
   } catch (_) { toast("Could not process image.", true); }
 });
@@ -685,8 +996,7 @@ async function dispatchPacket(wirePkt) {
   if (netTransport.connected) {
     try { await netTransport.sendPacket(wirePkt); via.push("NET"); } catch (e) { toast(e.message, true); }
   }
-  const hwPkt = { ...wirePkt, imageBase64: undefined };
-  const hwLine = JSON.stringify(hwPkt);
+  const hwLine = JSON.stringify({ ...wirePkt, imageBase64: undefined });
   if (bleRxChar) {
     try { await sendBleLine(hwLine); via.push("BLE"); } catch (_) {}
   }
@@ -704,18 +1014,19 @@ async function flushOutbox() {
     const via = await dispatchPacket(pkt);
     if (via.some((v) => v !== "MESH")) {
       (threads.get(pkt.receiverId === "*" ? "*" : pkt.receiverId) || []).forEach((m) => {
-        if (m.id === pkt.id) { m.queued = false; m.via = via.join("+"); }
+        if (m.id === pkt.id) { m.queued = false; m.via = via.join("+"); m.delivery = "sent"; }
       });
     } else remaining.push(pkt);
   }
   outbox = remaining;
   saveOutbox();
+  saveThreads();
   renderActiveMessages();
   toast("Outbox synced!");
 }
 $("btnFlushQueue").addEventListener("click", flushOutbox);
 
-// Send Chat Message (auto X25519 encrypt for DM when peer key is known!)
+// Send Chat Message (auto X25519 encrypt for DM text + optional OCENC1 image)
 $("chatForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = $("chatInput").value.trim();
@@ -724,12 +1035,22 @@ $("chatForm").addEventListener("submit", async (e) => {
   const targetId = activeThread;
   const targetPeer = targetId === "*" ? null : (onlinePeers.get(targetId) || rememberedPeers[targetId]);
   let isEncrypted = false, iv = null, ciphertext = null, wireText = text;
+  let wireImg = pendingImgBase64 || null;
+  const localImg = pendingImgBase64 || null;
 
-  if (targetPeer?.publicKey && cryptoEngine.supported && text) {
-    try {
-      const enc = await cryptoEngine.encrypt(text, targetPeer.publicKey);
-      if (enc) { isEncrypted = true; iv = enc.iv; ciphertext = enc.ciphertext; wireText = "[Encrypted]"; }
-    } catch (_) {}
+  if (targetPeer?.publicKey && cryptoEngine.supported) {
+    if (text) {
+      try {
+        const enc = await cryptoEngine.encrypt(text, targetPeer.publicKey);
+        if (enc) { isEncrypted = true; iv = enc.iv; ciphertext = enc.ciphertext; wireText = "[Encrypted]"; }
+      } catch (_) {}
+    }
+    if (encryptImages && wireImg) {
+      try {
+        const encImg = await cryptoEngine.encrypt(wireImg, targetPeer.publicKey);
+        if (encImg) wireImg = `${OCENC_PREFIX}${encImg.iv}:${encImg.ciphertext}`;
+      } catch (_) {}
+    }
   }
 
   const wirePkt = {
@@ -737,7 +1058,7 @@ $("chatForm").addEventListener("submit", async (e) => {
     text: wireText, timestamp: Date.now(), ttl: Number($("ttlSelect").value || 5),
     hopCount: 0, type: "DATA", isEncrypted,
     senderPublicKey: cryptoEngine.publicKeyB64 || null,
-    iv, ciphertext, imageBase64: pendingImgBase64 || null,
+    iv, ciphertext, imageBase64: wireImg,
   };
 
   rememberId(wirePkt.id);
@@ -749,8 +1070,8 @@ $("chatForm").addEventListener("submit", async (e) => {
   }
 
   txCount++; $("statTx").textContent = txCount;
-  logPacket("TX", via.join("+") || "LOCAL", JSON.stringify({ ...wirePkt, imageBase64: wirePkt.imageBase64 ? `<${wirePkt.imageBase64.length}b>` : undefined }));
-  pushMessage(targetId, { ...wirePkt, text, via: via.join("+") || "LOCAL", isSelf: true, queued });
+  logPacket("TX", via.join("+") || "LOCAL", JSON.stringify({ ...wirePkt, imageBase64: wirePkt.imageBase64 ? `<${wirePkt.imageBase64.length}b>` : undefined }), "DATA");
+  pushMessage(targetId, { ...wirePkt, text, imageBase64: localImg, via: via.join("+") || "LOCAL", isSelf: true, queued, delivery: queued ? "queued" : "sent" });
 
   $("chatInput").value = "";
   pendingImgBase64 = null;
@@ -785,8 +1106,54 @@ $("btnCopySketch").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(currentSketchText); toast("Sketch copied!"); } catch (_) { toast("Copy failed.", true); }
 });
 
+// Custom .bin USB Web Flasher
+function appendFlashLog(line) {
+  const el = $("flashLog");
+  el.textContent = (el.textContent.startsWith("Select a compiled") ? "" : el.textContent + "\n") + line;
+  if (el.textContent.length > 20000) el.textContent = el.textContent.slice(-16000);
+  el.scrollTop = el.scrollHeight;
+}
+
+$("btnFlashBin").addEventListener("click", () => $("flashBinInput").click());
+$("flashBinInput").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file) return;
+  $("btnFlashBin").disabled = true;
+  $("flashLog").textContent = "";
+  try {
+    await flashCustomBin({
+      file,
+      offset: Number($("flashOffset").value || 0),
+      baudrate: Number($("flashBaud").value || 115200),
+      eraseAll: $("flashErase").checked,
+      onLog: appendFlashLog,
+      onProgress: (stage, pct) => {
+        $("flashStage").textContent = stage;
+        $("flashPct").textContent = `${pct}%`;
+        $("flashFill").style.width = `${pct}%`;
+      },
+    });
+    toast("ESP32 flashed successfully!");
+  } catch (err) {
+    appendFlashLog(`ERROR: ${err.message}`);
+    $("flashStage").textContent = "Flash failed";
+    toast(err.message, true);
+  } finally {
+    $("btnFlashBin").disabled = false;
+  }
+});
+
+// Register PWA Service Worker
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  });
+}
+
 // Initial render
 updateQueueCounters();
 renderConversations();
 renderNodesLists();
 updateActiveThreadHeader();
+renderActiveMessages();

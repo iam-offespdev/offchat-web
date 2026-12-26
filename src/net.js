@@ -1,21 +1,27 @@
 // OffChat Web Internet Transport (Net Mode)
-// 100% compatible with Android InternetTransport.kt & firestore.rules
-// Project: assistant-38217 (default Firestore database)
+// Zero-config global transport over public MQTT WSS brokers (NO API key, NO Firebase account!)
+// Supports X25519 E2EE DMs, images, ACKs, presence heartbeat, MQTT Last Will (LWT), and custom rooms.
 
-const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyDKyJCJdY4XI3415Xnz3r1u5jC-kMVT62A",
-  authDomain: "assistant-38217.firebaseapp.com",
-  projectId: "assistant-38217",
-  storageBucket: "assistant-38217.firebasestorage.app",
-  messagingSenderId: "771801120307",
-};
+const BROKERS = [
+  "wss://broker.emqx.io:8084/mqtt",
+  "wss://broker.hivemq.com:8884/mqtt",
+];
+const MQTT_ESM_URLS = [
+  "https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.esm.js",
+  "https://esm.sh/mqtt@5.10.3",
+];
 
-const PEERS_COLLECTION = "offchat_peers";
-const PACKETS_COLLECTION = "offchat_packets";
 const OFFLINE_LAST_SEEN = 1;
 const HEARTBEAT_MS = 20000;
 const ONLINE_WINDOW_MS = 65000;
 const STALE_SWEEP_MS = 10000;
+
+const cleanRoom = (r) =>
+  String(r || "public")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "")
+    .slice(0, 32) || "public";
 
 export class OffChatNetTransport {
   constructor({ onState, onPeers, onPacket, onLog }) {
@@ -24,75 +30,222 @@ export class OffChatNetTransport {
     this.onPacket = onPacket || (() => {});
     this.onLog = onLog || (() => {});
 
-    this.fb = null;
-    this.auth = null;
-    this.db = null;
-    this.authUid = "";
+    this.mqttMod = null;
+    this.client = null;
+    this.brokerUrl = "";
+    this.room = "public";
     this.connected = false;
     this.peerMap = new Map();
-    this.peerIdToAuthUid = new Map();
 
     this.localId = "";
     this.localName = "";
     this.localPubKey = "";
 
-    this._unsubPeers = null;
-    this._unsubPackets = null;
     this._hbTimer = null;
     this._sweepTimer = null;
     this._visHandler = null;
     this._unloadHandler = null;
   }
 
-  async _loadSdk() {
-    if (this.fb) return this.fb;
-    this.onState("connecting", "Loading Firebase SDK...");
-    const [appMod, authMod, fsMod] = await Promise.all([
-      import("https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js"),
-      import("https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js"),
-      import("https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js"),
-    ]);
-    const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(FIREBASE_CONFIG);
-    this.auth = authMod.getAuth(app);
-    this.db = fsMod.getFirestore(app);
-    this.fb = { appMod, authMod, fsMod };
-    return this.fb;
+  _topicPrefix() {
+    return `offchat/v1/${this.room}`;
   }
 
-  async connect({ localId, localName, publicKey }) {
+  async _loadSdk() {
+    if (this.mqttMod) return this.mqttMod;
+    this.onState("connecting", "Loading MQTT client...");
+    let lastErr;
+    for (const url of MQTT_ESM_URLS) {
+      try {
+        const mod = await import(url);
+        const mqtt = mod.default || mod;
+        if (typeof mqtt.connect === "function") {
+          this.mqttMod = mqtt;
+          return mqtt;
+        }
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw new Error("Could not load MQTT library: " + (lastErr?.message || "CDN unavailable"));
+  }
+
+  async _tryBroker(mqtt, brokerUrl) {
+    const prefix = this._topicPrefix();
+    const presenceTopic = `${prefix}/peers/${this.localId}`;
+    const willPayload = JSON.stringify({
+      id: this.localId,
+      name: this.localName,
+      publicKey: this.localPubKey,
+      lastSeen: OFFLINE_LAST_SEEN,
+    });
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const client = mqtt.connect(brokerUrl, {
+        clientId: `offchat-${this.localId}-${Math.random().toString(16).slice(2, 6)}`,
+        clean: true,
+        connectTimeout: 8000,
+        reconnectPeriod: 4000,
+        keepalive: 30,
+        will: {
+          topic: presenceTopic,
+          payload: willPayload,
+          qos: 0,
+          retain: true,
+        },
+      });
+
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          try { client.end(true); } catch (_) {}
+          reject(new Error(`Timeout connecting to ${brokerUrl}`));
+        }
+      }, 9000);
+
+      client.once("connect", () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(client);
+      });
+
+      client.once("error", (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { client.end(true); } catch (_) {}
+        reject(err || new Error(`Failed to connect to ${brokerUrl}`));
+      });
+    });
+  }
+
+  async connect({ localId, localName, publicKey, room }) {
+    if (this.client) await this.disconnect();
+
     this.localId = localId;
     this.localName = (localName || "WebNode").slice(0, 40);
     this.localPubKey = (publicKey || "").slice(0, 256);
+    this.room = cleanRoom(room);
 
     try {
-      const { authMod } = await this._loadSdk();
-      this.onState("connecting", "Signing in anonymously...");
-      if (!this.auth.currentUser) {
-        const cred = await authMod.signInAnonymously(this.auth);
-        this.authUid = cred.user.uid;
-      } else {
-        this.authUid = this.auth.currentUser.uid;
+      const mqtt = await this._loadSdk();
+      let lastErr;
+      for (const brokerUrl of BROKERS) {
+        try {
+          const host = new URL(brokerUrl).host;
+          this.onState("connecting", `Connecting ${host} (#${this.room})...`);
+          this.client = await this._tryBroker(mqtt, brokerUrl);
+          this.brokerUrl = brokerUrl;
+          break;
+        } catch (e) {
+          lastErr = e;
+        }
       }
+      if (!this.client) throw lastErr || new Error("All public MQTT brokers failed");
 
       this.connected = true;
+      this._wireClientEvents();
+      await this._subscribe();
       await this.publishPresence(true);
-      this._attachPeersListener();
-      this._attachPacketsListener();
       this._startLoops();
       this._attachLifecycle();
 
-      this.onState("connected", `Online (${this.authUid.slice(0, 6)})`);
-      this.onLog("SYS", "NET", `Connected to Firestore project ${FIREBASE_CONFIG.projectId} as uid=${this.authUid}`);
+      const host = new URL(this.brokerUrl).hostname;
+      this.onState("connected", `Online · ${host} (#${this.room})`);
+      this.onLog("SYS", "NET", `Connected to ${this.brokerUrl} room=#${this.room} (zero-config MQTT WSS)`);
       return true;
     } catch (e) {
       this.connected = false;
-      const msg = e?.code === "auth/operation-not-allowed"
-        ? "Enable Anonymous Sign-In in Firebase Console → Authentication"
-        : (e?.message || "Firebase connection failed");
+      const msg = e?.message || "NET connection failed";
       this.onState("error", msg);
       this.onLog("ERR", "NET", msg);
       return false;
     }
+  }
+
+  _wireClientEvents() {
+    this.client.on("message", (topic, payload) => {
+      let data;
+      try {
+        data = JSON.parse(new TextDecoder().decode(payload));
+      } catch (_) {
+        return;
+      }
+      const prefix = this._topicPrefix();
+      if (topic.startsWith(`${prefix}/peers/`)) {
+        this._handlePresence(data);
+        return;
+      }
+      if (topic.startsWith(`${prefix}/packets/`)) {
+        if (!data?.senderId || data.senderId === this.localId) return;
+        this.onPacket({
+          id: data.id || `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+          senderId: data.senderId,
+          senderName: data.senderName || data.senderId,
+          receiverId: data.receiverId || "*",
+          text: data.text || "",
+          timestamp: Number(data.timestamp || Date.now()),
+          ttl: Number(data.ttl ?? 5),
+          hopCount: Number(data.hopCount ?? 0),
+          type: data.type || "DATA",
+          senderPublicKey: data.senderPublicKey || null,
+          iv: data.iv || null,
+          ciphertext: data.ciphertext || null,
+          isEncrypted: Boolean(data.isEncrypted),
+          imageBase64: data.imageBase64 || null,
+        });
+      }
+    });
+
+    this.client.on("reconnect", () => {
+      if (this.connected) this.onState("connecting", `Reconnecting (#${this.room})...`);
+    });
+
+    this.client.on("connect", () => {
+      if (!this.connected) return;
+      const host = new URL(this.brokerUrl).hostname;
+      this._subscribe();
+      this.publishPresence(!document.hidden);
+      this.onState("connected", `Online · ${host} (#${this.room})`);
+    });
+
+    this.client.on("error", (err) => {
+      this.onLog("ERR", "NET", err?.message || String(err));
+    });
+  }
+
+  _subscribe() {
+    if (!this.client) return Promise.resolve();
+    const prefix = this._topicPrefix();
+    const topics = [
+      `${prefix}/peers/+`,
+      `${prefix}/packets/broadcast`,
+      `${prefix}/packets/dm/${this.localId}`,
+    ];
+    return new Promise((resolve) => {
+      this.client.subscribe(topics, { qos: 0 }, () => resolve());
+    });
+  }
+
+  _handlePresence(d) {
+    const id = d?.id || "";
+    if (!id || id === this.localId) return;
+    const lastSeen = Number(d.lastSeen || 0);
+    if (lastSeen <= OFFLINE_LAST_SEEN || Date.now() - lastSeen > ONLINE_WINDOW_MS) {
+      if (this.peerMap.delete(id)) this.onPeers([...this.peerMap.values()]);
+      return;
+    }
+    this.peerMap.set(id, {
+      id,
+      name: d.name || `Peer ${id.slice(0, 6)}`,
+      publicKey: d.publicKey || "",
+      lastSeen,
+      via: "NET",
+      online: true,
+    });
+    this.onPeers([...this.peerMap.values()]);
   }
 
   async updateProfile({ localName, publicKey }) {
@@ -104,117 +257,31 @@ export class OffChatNetTransport {
   }
 
   async publishPresence(isOnline) {
-    if (!this.db || !this.authUid || !this.localId) return;
-    const { fsMod } = this.fb;
-    const lastSeen = isOnline ? Math.max(2, Date.now()) : OFFLINE_LAST_SEEN;
-    await fsMod.setDoc(fsMod.doc(this.db, PEERS_COLLECTION, this.authUid), {
-      uid: this.authUid,
+    if (!this.client || !this.localId) return;
+    const topic = `${this._topicPrefix()}/peers/${this.localId}`;
+    const payload = JSON.stringify({
       id: this.localId.slice(0, 64),
       name: this.localName.slice(0, 40),
       publicKey: this.localPubKey.slice(0, 256),
-      lastSeen,
-    }).catch((err) => {
-      if (isOnline) this.onState("error", this._fmtErr("presence", err));
+      lastSeen: isOnline ? Math.max(2, Date.now()) : OFFLINE_LAST_SEEN,
     });
-  }
-
-  _attachPeersListener() {
-    this._unsubPeers?.();
-    const { fsMod } = this.fb;
-    this._unsubPeers = fsMod.onSnapshot(
-      fsMod.collection(this.db, PEERS_COLLECTION),
-      (snap) => {
-        const now = Date.now();
-        const fresh = new Set();
-        snap.forEach((docSnap) => {
-          const d = docSnap.data();
-          const uid = d.uid || docSnap.id;
-          const id = d.id || "";
-          if (!id || uid === this.authUid || id === this.localId) return;
-          const lastSeen = Number(d.lastSeen || 0);
-          if (lastSeen <= OFFLINE_LAST_SEEN || now - lastSeen > ONLINE_WINDOW_MS) {
-            this.peerMap.delete(id);
-            return;
-          }
-          fresh.add(id);
-          this.peerIdToAuthUid.set(id, uid);
-          this.peerMap.set(id, {
-            id,
-            uid,
-            name: d.name || `Peer ${id.slice(0, 6)}`,
-            publicKey: d.publicKey || "",
-            lastSeen,
-            via: "NET",
-            online: true,
-          });
-        });
-        [...this.peerMap.keys()].forEach((id) => {
-          if (!fresh.has(id)) this.peerMap.delete(id);
-        });
-        this.onPeers([...this.peerMap.values()]);
-      },
-      (err) => {
-        this.onState("error", this._fmtErr("peers", err));
-      }
-    );
-  }
-
-  _attachPacketsListener() {
-    this._unsubPackets?.();
-    const { fsMod } = this.fb;
-    const q = fsMod.query(
-      fsMod.collection(this.db, PACKETS_COLLECTION),
-      fsMod.where("receiverUid", "in", [this.authUid, "*"])
-    );
-    this._unsubPackets = fsMod.onSnapshot(
-      q,
-      (snap) => {
-        snap.docChanges().forEach((chg) => {
-          if (chg.type !== "added") return;
-          const d = chg.doc.data();
-          const senderUid = d.senderUid || "";
-          const senderId = d.senderId || "";
-          if (!senderId || senderUid === this.authUid || senderId === this.localId) return;
-          if (senderUid) this.peerIdToAuthUid.set(senderId, senderUid);
-          this.onPacket({
-            id: d.id || chg.doc.id,
-            senderId,
-            senderName: d.senderName || senderId,
-            receiverId: d.receiverId || "*",
-            text: d.text || "",
-            timestamp: Number(d.timestamp || Date.now()),
-            ttl: Number(d.ttl ?? 5),
-            hopCount: Number(d.hopCount ?? 0),
-            type: d.type || "DATA",
-            senderPublicKey: d.senderPublicKey || null,
-            iv: d.iv || null,
-            ciphertext: d.ciphertext || null,
-            isEncrypted: Boolean(d.isEncrypted),
-            imageBase64: d.imageBase64 || null,
-          });
-        });
-      },
-      (err) => {
-        this.onState("error", this._fmtErr("receive", err));
-      }
-    );
+    this.client.publish(topic, payload, { qos: 0, retain: true });
   }
 
   async sendPacket(pkt) {
-    if (!this.connected || !this.db || !this.authUid) {
+    if (!this.connected || !this.client) {
       throw new Error("Net transport not connected");
     }
-    const { fsMod } = this.fb;
     const receiverId = pkt.receiverId || "*";
-    const receiverUid =
-      receiverId === "*" ? "*" : (this.peerIdToAuthUid.get(receiverId) || receiverId);
+    const prefix = this._topicPrefix();
+    const topic = receiverId === "*"
+      ? `${prefix}/packets/broadcast`
+      : `${prefix}/packets/dm/${receiverId}`;
 
     const payload = {
       id: String(pkt.id).slice(0, 128),
-      senderUid: this.authUid,
       senderId: String(pkt.senderId).slice(0, 128),
       senderName: String(pkt.senderName || "").slice(0, 64),
-      receiverUid: String(receiverUid).slice(0, 128),
       receiverId: String(receiverId).slice(0, 128),
       text: String(pkt.text || "").slice(0, 4096),
       timestamp: Math.max(1, Number(pkt.timestamp || Date.now())),
@@ -228,7 +295,12 @@ export class OffChatNetTransport {
       imageBase64: pkt.imageBase64 || null,
     };
 
-    await fsMod.setDoc(fsMod.doc(this.db, PACKETS_COLLECTION, payload.id), payload);
+    return new Promise((resolve, reject) => {
+      this.client.publish(topic, JSON.stringify(payload), { qos: 0, retain: false }, (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
   }
 
   _startLoops() {
@@ -264,28 +336,22 @@ export class OffChatNetTransport {
     window.addEventListener("beforeunload", this._unloadHandler);
   }
 
-  _fmtErr(action, err) {
-    if (err?.code === "permission-denied") {
-      return `PERMISSION_DENIED on ${action} — enable Anonymous Sign-In & deploy firestore.rules`;
-    }
-    return `Net ${action} error: ${err?.message || err}`;
-  }
-
   async disconnect() {
-    if (this.connected) {
+    if (this.connected && this.client) {
       await this.publishPresence(false).catch(() => {});
     }
     this.connected = false;
     clearInterval(this._hbTimer);
     clearInterval(this._sweepTimer);
-    this._unsubPeers?.();
-    this._unsubPackets?.();
-    this._unsubPeers = null;
-    this._unsubPackets = null;
-    this.peerMap.clear();
-    this.onPeers([]);
     if (this._visHandler) document.removeEventListener("visibilitychange", this._visHandler);
     if (this._unloadHandler) window.removeEventListener("beforeunload", this._unloadHandler);
+    const old = this.client;
+    this.client = null;
+    if (old) {
+      try { old.end(true); } catch (_) {}
+    }
+    this.peerMap.clear();
+    this.onPeers([]);
     this.onState("idle", "Disconnected");
   }
 }

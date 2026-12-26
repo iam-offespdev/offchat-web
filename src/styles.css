@@ -59,6 +59,29 @@
   --accent: #e8d8a8; --accent-soft: rgba(232, 216, 168, 0.11); --accent-glow: rgba(232, 216, 168, 0.22); --btn-text: #14110b;
   --warn: #ffb020; --danger: #ff5f5f;
 }
+[data-theme="light"] {
+  --bg: #f6f5ee; --sb: #fbfaf5; --surface: #ffffff; --surface-2: #f2f1e9; --surface-3: #e8e6db; --console-bg: #eeede5;
+  --glow: rgba(0, 224, 129, 0.11); --grid-line: rgba(17, 19, 16, 0.055);
+  --border: rgba(17, 19, 16, 0.14); --border-sub: rgba(17, 19, 16, 0.08); --border-hi: rgba(17, 19, 16, 0.34);
+  --text: #111310; --text-soft: #474d46; --muted: #697067;
+  --accent: #0b6e4f; --accent-soft: rgba(11, 110, 79, 0.08); --accent-glow: rgba(0, 224, 129, 0.22); --btn-text: #ffffff;
+  --warn: #a65f00; --danger: #bd1e2e;
+}
+[data-theme="light"] .brand-mark { background: #00e081; border-color: #00e081; color: #081c12; box-shadow: none; }
+[data-theme="light"] .tab.active { background: #111310; border-color: #111310; color: #ffffff; }
+[data-theme="light"] .tab.active .nav-ico, [data-theme="light"] .tab.active .nav-idx { color: #00e081; }
+[data-theme="light"] .sb-apk-btn { background: #111310; border-color: #111310; color: #ffffff; }
+[data-theme="light"] .sb-apk-btn:hover { background: #0b6e4f; border-color: #0b6e4f; color: #ffffff; box-shadow: none; }
+[data-theme="light"] .btn.primary { background: #111310; border-color: #111310; color: #ffffff; }
+[data-theme="light"] .btn.primary:hover:not(:disabled) { background: #0b6e4f; border-color: #0b6e4f; }
+[data-theme="light"] .th-btn { color: #3a4039; }
+[data-theme="light"] .th-btn.active { background: #111310; border-color: #111310; color: #ffffff; }
+[data-theme="light"] .sw-white { background: #edf0f5; border: 1px solid rgba(17, 19, 16, 0.35); }
+[data-theme="light"] .surface-card { box-shadow: 0 1px 2px rgba(17, 19, 16, 0.04); }
+[data-theme="light"] .toast { background: #111310; color: #ffffff; border-color: #00e081; box-shadow: 0 10px 28px rgba(17, 19, 16, 0.16); }
+[data-theme="light"] .lightbox { background: rgba(17, 19, 16, 0.84); }
+.brand-cursor { display: inline-block; width: 6px; height: 13px; background: #00e081; opacity: 0.55; margin-left: 3px; border-radius: 1px; vertical-align: middle; animation: cursorBlink 1.8s steps(2, start) infinite; }
+@keyframes cursorBlink { 0%, 49% { opacity: 0.55; } 50%, 100% { opacity: 0.14; } }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; min-height: 100vh; }
@@ -72,7 +95,11 @@ body {
 .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
 .crt-ambient {
   position: fixed; inset: 0; pointer-events: none; z-index: 0;
-  background: radial-gradient(880px circle at 84% -10%, var(--glow), transparent 58%);
+  background:
+    radial-gradient(880px circle at 84% -10%, var(--glow), transparent 58%),
+    linear-gradient(to right, var(--grid-line, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line, transparent) 1px, transparent 1px);
+  background-size: auto, 46px 46px, 46px 46px;
 }
 
 /* APP SHELL */
@@ -116,20 +143,20 @@ body {
 .sb-theme-label { display: flex; justify-content: space-between; font-size: 9px; font-weight: 700; letter-spacing: 0.1em; color: var(--muted); padding: 0 2px 5px; }
 .spec-inline { color: var(--accent); font-weight: 600; }
 .theme-grid {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
   padding: 5px; border-radius: 10px; background: var(--console-bg); border: 1px solid var(--border);
 }
 .th-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   border: 1px solid transparent; background: transparent; color: var(--muted);
-  padding: 5px 3px; border-radius: 6px; font: 600 9.5px "JetBrains Mono", monospace; cursor: pointer;
+  padding: 5px 2px; border-radius: 6px; font: 600 9px "JetBrains Mono", monospace; cursor: pointer;
 }
 .th-btn:hover { color: var(--text); }
 .th-btn.active { background: var(--accent-soft); border-color: var(--border-hi); color: var(--accent); }
-.th-ibm { grid-column: span 3; }
 .sw { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 .sw-green { background: #33ff66; } .sw-amber { background: #ffb000; } .sw-cyan { background: #33ffff; }
 .sw-white { background: #f0f0f0; } .sw-blue { background: #6699ff; } .sw-red { background: #ff3030; } .sw-ibm { background: #e8d8a8; }
+.sw-light { background: #00e081; border: 1.5px solid #0b6e4f; }
 
 .sb-credit { text-align: center; font-size: 9px; letter-spacing: 0.09em; color: var(--muted); }
 .sb-credit b { color: var(--accent); }
@@ -303,6 +330,10 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11.5px
 .apk-banner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 18px; }
 .apk-info { flex: 1; min-width: 240px; }
 .apk-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.apk-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.apk-qr-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.apk-qr { width: 96px; height: 96px; display: block; border-radius: 8px; background: #fff; padding: 4px; border: 1px solid var(--border); }
+.apk-qr-label { font-size: 10px; color: var(--muted); }
 .steps-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .steps-list li { display: flex; align-items: center; gap: 11px; font-size: 13px; color: var(--text-soft); }
 .step-num { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--border); flex-shrink: 0; }
@@ -349,8 +380,7 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11.5px
   .tab { width: auto; white-space: nowrap; }
   .tab .nav-idx { display: none; }
   .sb-footer { padding-top: 0; gap: 8px; }
-  .theme-grid { grid-template-columns: repeat(7, 1fr); }
-  .th-ibm { grid-column: span 1; }
+  .theme-grid { grid-template-columns: repeat(4, 1fr); }
   .ws-header, .ws-body { padding-left: 14px; padding-right: 14px; }
   .chat-main { height: 520px; }
 }
@@ -405,3 +435,29 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11.5px
   padding: 14px; border-radius: 10px; text-align: center; font-size: 17px; font-weight: 700; letter-spacing: 0.08em;
   color: var(--accent); background: var(--console-bg); border: 1px solid var(--border-hi);
 }
+
+/* SEARCH, TICKS, BRIDGE, FILTERS & WEB FLASHER */
+.chat-search-bar {
+  display: flex; align-items: center; gap: 8px; padding: 8px 14px;
+  background: var(--surface-2); border-bottom: 1px solid var(--border-sub);
+}
+.chat-search-bar input { padding: 6px 10px; font-size: 12px; }
+.msg-tick { color: var(--muted); font-weight: 700; }
+.msg-tick.delivered { color: var(--accent); }
+.msg-match { box-shadow: 0 0 0 1px var(--accent); }
+
+.filter-chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.filter-chip {
+  padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--console-bg);
+  color: var(--muted); font: 600 9.5px "JetBrains Mono", monospace; cursor: pointer; transition: all 0.12s ease;
+}
+.filter-chip:hover { color: var(--text); border-color: var(--border-hi); }
+.filter-chip.active { background: var(--accent-soft); border-color: var(--border-hi); color: var(--accent); }
+
+.opts-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 10px; }
+.progress-wrap { margin-top: 12px; }
+.progress-meta { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-soft); margin-bottom: 6px; }
+.progress-bar { height: 7px; background: var(--console-bg); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+.progress-bar > div { height: 100%; width: 0%; background: var(--accent); box-shadow: 0 0 10px var(--accent-glow); transition: width 0.2s ease; }
+.flash-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end; margin-bottom: 12px; }
+.flash-console { min-height: 110px; max-height: 190px; }
